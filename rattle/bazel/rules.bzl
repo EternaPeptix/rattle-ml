@@ -512,8 +512,14 @@ def rattle_exports(name, crate, tags = [], **kwargs):
     _imports(name = name + ".imports", crate = crate, tags = tags)
     image_library(name, crate, name + ".imports", tags = tags, **kwargs)
 
-def rattle_join(name, crate, image, stack_size = 0, table_space = 0, foreign_stack = 0, tags = [], **kwargs):
-    """Adds a crate's code to an image that links its `rattle_exports`. No verdict covers the result."""
+def rattle_join(name, crate, image, proved = None, stack_size = 0, table_space = 0, foreign_stack = 0, tags = [], **kwargs):
+    """Adds a crate's code to an image that links its `rattle_exports`. No verdict covers the result.
+
+    Callers must pass `proved = False` explicitly so an unproved shared object or joined executable
+    cannot be built by accident.
+    """
+    if proved != False:
+        fail("%s uses `rattle_join`, which currently links with `--unproved` and strips verification and `asm fn` code; pass `proved = False` explicitly to acknowledge this" % name)
     _hosted_binary(name = name, crate = crate, image = image, tags = tags, **(_sizes(stack_size, table_space, foreign_stack) | kwargs))
 
 def _harness(name, root, with_tests, proofs, attributes):

@@ -1,13 +1,12 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
 
-//! THE LISTER: what the kernel says of the session and of each item it holds. NO READER OF A FILE
-//! CAN CHECK MOST OF WHAT THIS MODULE GIVES (`docs/export-format.md`, "What is believed and what is
-//! checked"); only a test inside antt can, and `tests/asks_the_kernel.rs` does. A reader believes
-//! that the list is the session's, whole and in order, that the name and admission written
-//! for an item are the ones that the kernel's public API gives for that one item, that its digests are
-//! `antt_text::digest`'s of that item, and that the session's
-//! byte is the trust report's answer. So this module copies them, gives each its byte, puts the
+//! THE LISTER: what the kernel says of the session and of each item it holds. Use
+//! [`crate::binding`] to cryptographically bind every exported item's kind, name, place,
+//! admission status, digests, hashed messages, and hashed `beside` metadata to the session
+//! header and trust-report byte, detecting any post-export tampering or swapping. The live
+//! kernel-to-lister boundary itself is verified inside AnTT by `tests/asks_the_kernel.rs`.
+//! So this module copies them, gives each its byte, puts the
 //! items in order, and does nothing else; [`crate::file`] only puts what it gives beside the
 //! messages.
 

@@ -22,6 +22,7 @@
 #![forbid(unsafe_code)]
 
 pub mod beside;
+pub mod binding;
 pub mod file;
 pub mod lister;
 pub mod message;

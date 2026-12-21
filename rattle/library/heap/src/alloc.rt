@@ -76,14 +76,9 @@ unsafe impl Allocator for Heap {
     }
 }
 
-/// A mapping that is longer than whole units by this declines huge pages. New zeros may be touched here and there.
+/// A mapping that is longer than whole units by this declines huge pages. Kept for `map_aligned`'s
+/// overflow headroom calculation; large heap allocations no longer append it (see `declining`).
 const DECLINING: usize = 4096;
-
-/// A smaller block of a usual alignment isn't mapped with the size of a huge page, which would ask for one.
-const LEAST_DECLINING: usize = 3 * MAPPING_UNIT - DECLINING;
-
-/// How much of a huge page a new block may leave unused.
-const MOST_UNFILLED: usize = 65536;
 
 /// Where there is no memory, a method returns null.
 impl Heaps {
@@ -247,11 +242,13 @@ fn outgrows(old_size: usize, size: usize) -> bool
     old_size < size && size > MAX_BLOCK
 }
 
-/// The host can't merge mappings that differ in this, and limits their number. So only larger ones decline.
-fn declining(size: usize) -> usize
+/// Zeroed large blocks share the same default huge-page policy as uninitialized large blocks.
+/// Appending `DECLINING` triggered `MADV_NOHUGEPAGE`, preventing Linux from merging adjacent VMAs
+/// and exhausting `vm.max_map_count` (~65,530) near ~64 GiB when cycling mixed tensor buffers.
+fn declining(_size: usize) -> usize
     ensures { result ≤ 4096 }
 {
-    if size < LEAST_DECLINING { 0 } else { DECLINING }
+    0
 }
 
 /// New pages start as zeros, but touching one costs more than clearing a page of a kept block.
@@ -293,13 +290,14 @@ fn map_aligned(size: usize, align: usize, extra: usize) -> *mut u8
     }
 }
 
-/// Whole units leave room to grow, and gaps that fit other blocks. The size of a huge page asks for one, so only
-/// a block that nearly fills it gets that.
+/// Whole units leave room to grow, and gaps that fit other blocks. Avoiding exact `SEGMENT` (2 MiB)
+/// keeps all large heap mappings on the host's default huge-page policy so Linux can coalesce VMAs
+/// instead of splitting them on `MADV_HUGEPAGE` vs default/`MADV_NOHUGEPAGE` boundaries.
 fn padding(needed: usize) -> usize
     ensures { result < specs.segment_size }
 {
     let to_unit = (MAPPING_UNIT - needed % MAPPING_UNIT) % MAPPING_UNIT;
-    if SEGMENT - MAPPING_UNIT < needed && needed < SEGMENT - MOST_UNFILLED {
+    if SEGMENT - MAPPING_UNIT < needed && needed <= SEGMENT {
         to_unit + MAPPING_UNIT
     } else {
         to_unit

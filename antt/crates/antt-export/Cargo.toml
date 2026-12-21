@@ -19,6 +19,10 @@ mimalloc.workspace = true
 
 # Named for this crate, so that no two packages have a target of one name.
 [[test]]
+name = "antt_export_binding"
+path = "tests/binding.rs"
+
+[[test]]
 name = "antt_export_command"
 path = "tests/command.rs"
 

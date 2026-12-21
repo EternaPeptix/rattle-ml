@@ -12,7 +12,7 @@ A file whose name ends in `.rs` is in the dialect with no attribute. `mod name;`
 - **You can't write a contract, ghost code or `#![dialect(..)]` in it,** and nor can a macro. Marks such as `#[total]` count as contracts. To add one, rename the file to `.rt` and give it the attribute. Its crate's marks and its traits' clauses still apply.
 - **As a root, it makes its crate unconfined.** Below a confined root it can't print, since it can't say `#[unconfined]`.
 - **`ghost`, `requires`, `ensures` and `gen` are ordinary names there.** A `.rt` file can't spell such a name. `r#gen` is read as `gen`, even by `stringify!` and by a macro's rules, where another rule can then match. So it isn't a `.rt` file's `r#gen`, and a `{gen}` in that file's macro doesn't find its `r#gen` when the call is here. The rest of Rattle's syntax is still accepted.
-- **Its comments and literals may hold invisible characters,** apart from those that override the text's direction. Only a comment that isn't a doc comment may hold a lone carriage return.
+- **Invisible, zero-width, bidi, default-ignorable, and control characters are rejected in `.rs` files,** including Unicode Tags, Variation Selectors, fillers, mid-file `U+FEFF`, and `U+2060..=U+206F` inside comments and literals. Only a comment that isn't a doc comment may hold a lone carriage return (and a leading BOM at byte 0 is stripped).
 - **It may start with a byte order mark or a `#!` line,** which are ignored.
 - **As a root, it makes `core` and `alloc` both name `std`,** if the crate depends on that. The build decides this, so `#![no_std]` changes nothing.
 

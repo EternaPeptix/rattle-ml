@@ -1,4 +1,8 @@
-# Rattle
+# Rattle (`rattle-ml` fork)
+
+Fork of `anthropics/rattle` (`3237c149`) addressing machine-learning engineering issues identified in the [December 2026 ML architecture audit](https://macintog.github.io/rattle-ml-audit/). See [`rattle/docs/ML_AUDIT_RESPONSE.md`](rattle/docs/ML_AUDIT_RESPONSE.md) for the complete status matrix of fixes, guards, roadmap items, and verification notes.
+
+---
 
 Research preview. Not maintained and not accepting contributions.
 

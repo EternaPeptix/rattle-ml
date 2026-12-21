@@ -129,7 +129,7 @@ A crate that has exports and no `main` is a library, and its image is any execut
 ```starlark
 rattle_exports(name = "exports", crate = ":parser")
 cc_binary(name = "image", srcs = ["main.c"], deps = [":exports"])
-rattle_join(name = "app", crate = ":parser", image = ":image")
+rattle_join(name = "app", crate = ":parser", image = ":image", proved = False)
 ```
 
 - Run or load the joined file, and not the image. An executable that isn't joined dies before its `main`.

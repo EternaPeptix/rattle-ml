@@ -59,6 +59,7 @@ rattle_join(
     name = "shared",
     crate = ":images",
     image = ":shared_image",
+    proved = False,
 )
 
 cc_binary(

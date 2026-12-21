@@ -22,7 +22,7 @@ use std::process::ExitCode;
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 const USAGE: &str =
-    "usage: antt-export [--step-limit N] [--part] -o OUT (FILE.core.antt… | [--natives] SRC)
+    "usage: antt-export [--step-limit N] [--part | --binding PATH] -o OUT (FILE.core.antt… | [--natives] SRC)
        (SRC: the source root of a library, as its antt-project.json names it)";
 
 /// A session to write, the words for its header, and the elaborator's table, if it made the session.
@@ -81,6 +81,7 @@ fn of_core_files(files: &[String], limits: Limits) -> Result<Made, Failed> {
 fn of_a_library(
     src: &str,
     out: &str,
+    binding: Option<&str>,
     steps: Option<u64>,
     limits: Limits,
     natives: bool,
@@ -112,7 +113,12 @@ fn of_a_library(
     };
     // (nothing that is there already is replaced, except an older export: [`in_the_way`]. So no source
     // can be written over. This keeps a NEW file from being put among the sources)
-    for written in [out.to_string(), partial(out)] {
+    let mut targets = vec![out.to_string(), partial(out)];
+    if let Some(bpath) = binding {
+        targets.push(bpath.to_string());
+        targets.push(partial(bpath));
+    }
+    for written in targets {
         for src in project.libraries.iter().filter_map(|l| l.src()) {
             let root = src.display().to_string();
             if is_under(&written, &root) {
@@ -268,12 +274,12 @@ fn signature_marks(g: &Globals, table: &Table, item: ItemRef) -> Vec<u8> {
     if any { out } else { Vec::new() }
 }
 
-/// OUT, the step limit, the files, and whether `--natives` and `--part` are given.
-type Asked = (String, Option<u64>, Vec<String>, [bool; 2]);
+/// OUT, the step limit, optional `--binding` sidecar path, the files, and whether `--natives` and `--part` are given.
+type Asked = (String, Option<u64>, Option<String>, Vec<String>, [bool; 2]);
 
 /// What the command line asks for, or what is wrong with it.
 fn arguments(args: Vec<String>) -> Result<Asked, String> {
-    let (mut out, mut steps, mut files) = (None, None, Vec::new());
+    let (mut out, mut steps, mut binding, mut files) = (None, None, None, Vec::new());
     let (mut natives, mut part) = (false, false);
     let mut args = args.into_iter();
     while let Some(a) = args.next() {
@@ -292,6 +298,7 @@ fn arguments(args: Vec<String>) -> Result<Asked, String> {
         match a.as_str() {
             "-o" => value(&mut out)?,
             "--step-limit" => value(&mut steps)?,
+            "--binding" => value(&mut binding)?,
             "--natives" => natives = true,
             "--part" => part = true,
             _ if a.starts_with('-') => {
@@ -319,9 +326,9 @@ fn arguments(args: Vec<String>) -> Result<Asked, String> {
             "{dir} is a directory: a library's source root is given alone"
         ));
     }
-    if let Some(odd) = files.iter().find(|f| f.contains(char::is_control)) {
+    if let Some(odd) = files.iter().find(|f| f.contains(is_header_breaking_char)) {
         return Err(format!(
-            "{odd:?} holds a control character, and would break the header's lines"
+            "{odd:?} holds a control character (or line-separator/invisible format character), and would break the header's lines"
         ));
     }
     if natives && !std::path::Path::new(&files[0]).is_dir() && !names_a_project_file(&files[0]) {
@@ -344,13 +351,55 @@ fn arguments(args: Vec<String>) -> Result<Asked, String> {
             "{out} is a project file's name, and antt would read it as one: give another OUT"
         ));
     }
+    if part && binding.is_some() {
+        return Err("--binding covers whole-session exports and cannot be used with --part".into());
+    }
+    if let Some(ref bpath) = binding {
+        if bpath.ends_with('/') {
+            return Err(format!("{bpath} names a directory: --binding takes a file"));
+        }
+        let dir = std::path::Path::new(bpath)
+            .parent()
+            .filter(|d| !d.as_os_str().is_empty());
+        if let Some(d) = dir.filter(|d| !d.is_dir()) {
+            return Err(format!(
+                "{bpath} cannot be written: {} is no directory",
+                d.display()
+            ));
+        }
+        if names_a_project_file(bpath) {
+            return Err(format!(
+                "{bpath} is a project file's name, and antt would read it as one"
+            ));
+        }
+        if let Some(why) = [bpath.clone(), partial(bpath)]
+            .iter()
+            .find_map(|w| binding_in_the_way(w, bpath))
+        {
+            return Err(why);
+        }
+        let out_partial = partial(&out);
+        let b_partial = partial(bpath);
+        for (a, b) in [
+            (out.as_str(), bpath.as_str()),
+            (out.as_str(), b_partial.as_str()),
+            (out_partial.as_str(), bpath.as_str()),
+            (out_partial.as_str(), b_partial.as_str()),
+        ] {
+            if same_target(a, b) {
+                return Err(format!(
+                    "--binding path ({bpath}) aliases OUT ({out}) or its .partial staging file"
+                ));
+            }
+        }
+    }
     if let Some(why) = [out.clone(), partial(&out)]
         .iter()
         .find_map(|w| in_the_way(w, &out))
     {
         return Err(why);
     }
-    Ok((out, steps, files, [natives, part]))
+    Ok((out, steps, binding, files, [natives, part]))
 }
 
 /// Whether `path` is spelled as a project file is.
@@ -410,6 +459,59 @@ fn in_the_way(written: &str, out: &str) -> Option<String> {
     })
 }
 
+fn is_header_breaking_char(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{061c}'
+                | '\u{200b}'..='\u{200f}'
+                | '\u{2028}'..='\u{202e}'
+                | '\u{2060}'..='\u{206f}'
+                | '\u{feff}'
+                | '\u{e0000}'..='\u{e007f}'
+        )
+}
+
+fn same_target(a: &str, b: &str) -> bool {
+    if a == b {
+        return true;
+    }
+    let split = |p: &str| {
+        let path = std::path::Path::new(p);
+        let name = path.file_name()?.to_owned();
+        let parent = path.parent().filter(|d| !d.as_os_str().is_empty());
+        let canon = std::fs::canonicalize(parent.unwrap_or(std::path::Path::new("."))).ok()?;
+        Some((canon, name))
+    };
+    matches!((split(a), split(b)), (Some(pa), Some(pb)) if pa == pb)
+}
+
+fn binding_in_the_way(written: &str, target: &str) -> Option<String> {
+    use std::io::Read;
+    let meta = match std::fs::symlink_metadata(written) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(e) => return Some(format!("{written}: {e}")),
+    };
+    let prefix = b"antt-export-binding 1\n";
+    let mut first = Vec::new();
+    let ours = meta.file_type().is_file()
+        && std::fs::File::open(written)
+            .and_then(|f| f.take(prefix.len() as u64).read_to_end(&mut first))
+            .is_ok()
+        && first == prefix;
+    (!ours).then(|| {
+        let why = match written == target {
+            true => String::new(),
+            false => format!(" (the binding manifest is written there, then moved onto {target})"),
+        };
+        format!(
+            "{written} is there already{why}, and is not a binding manifest written by \
+             antt-export: refusing to overwrite it"
+        )
+    })
+}
+
 fn main() -> ExitCode {
     use antt_terms::store::ResourceLimitExceeded;
     // A limit of the session that is met outside any item's check (the arena of terms is full)
@@ -444,7 +546,7 @@ fn run() -> ExitCode {
         .map(|w| w.into_string().ok())
         .collect();
     let asked = words.ok_or("a word of the command line is not UTF-8".to_string());
-    let (out, steps, files, [natives, part]) = match asked.and_then(arguments) {
+    let (out, steps, binding, files, [natives, part]) = match asked.and_then(arguments) {
         Ok(asked) => asked,
         Err(why) => {
             eprintln!("antt-export: {why}\n{USAGE}");
@@ -464,7 +566,7 @@ fn run() -> ExitCode {
         let session = match &files[..] {
             // (the project file itself is no source root: said with the list of those it has)
             [src] if std::path::Path::new(src).is_dir() || names_a_project_file(src) => {
-                of_a_library(src, &out, steps, limits, natives)
+                of_a_library(src, &out, binding.as_deref(), steps, limits, natives)
             }
             files => of_core_files(files, limits),
         };
@@ -494,7 +596,7 @@ fn run() -> ExitCode {
             build: &build[..own.unwrap_or(build.len())],
             made_by: &made_by,
         };
-        let bytes = match part {
+        let (bytes, manifest_text) = match part {
             true => {
                 let said = |it| {
                     table
@@ -506,16 +608,31 @@ fn run() -> ExitCode {
                 (Part::of(&g, &all, &|_| true).expect("made from sources, it has each body"))
                     .write(&header, &said, &mut bytes)
                     .expect("memory takes it");
-                bytes
+                (bytes, None)
             }
-            false => antt_export::file::write_under::<Decides>(&g, &header),
+            false => {
+                if binding.is_some() {
+                    let (bytes, manifest) =
+                        antt_export::binding::write_with_manifest_under::<Decides>(&g, &header);
+                    (bytes, Some(manifest.to_text()))
+                } else {
+                    (antt_export::file::write_under::<Decides>(&g, &header), None)
+                }
+            }
         };
-        // whole or not at all: written to OUT.partial, which is then moved onto OUT. (What bears
-        // either name is this command's own, or nothing: [`in_the_way`]. An older OUT.partial is
-        // removed and the file made anew)
+        // whole or not at all: recheck every target and stage every `.partial` file BEFORE
+        // renaming either one onto its final destination.
         let beside = partial(&out);
+        let bbeside = binding.as_deref().map(partial);
         // (looked at again: the check may have taken a while, and something may stand there now)
         if let Some(why) = [&out, &beside].iter().find_map(|w| in_the_way(w, &out)) {
+            return fail(2, why);
+        }
+        if let (Some(bpath), Some(bb)) = (binding.as_deref(), bbeside.as_deref())
+            && let Some(why) = [bpath, bb]
+                .iter()
+                .find_map(|w| binding_in_the_way(w, bpath))
+        {
             return fail(2, why);
         }
         match std::fs::remove_file(&beside) {
@@ -524,6 +641,14 @@ fn run() -> ExitCode {
                 return fail(2, format!("{why}; {beside} cannot be cleared for it: {e}"));
             }
             _ => {}
+        }
+        if let Some(bb) = bbeside.as_deref() {
+            match std::fs::remove_file(bb) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    return fail(2, format!("{bb} cannot be cleared: {e}"));
+                }
+                _ => {}
+            }
         }
         let anew = std::fs::OpenOptions::new()
             .write(true)
@@ -539,9 +664,33 @@ fn run() -> ExitCode {
                 format!("{beside}, which would then be moved onto {out}: {e}"),
             );
         }
+        if let (Some(bb), Some(mtext)) = (bbeside.as_deref(), manifest_text.as_deref()) {
+            let banew = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(bb);
+            if let Err(e) =
+                banew.and_then(|mut f| std::io::Write::write_all(&mut f, mtext.as_bytes()))
+            {
+                if e.kind() != std::io::ErrorKind::AlreadyExists {
+                    let _ = std::fs::remove_file(bb);
+                }
+                let _ = std::fs::remove_file(&beside);
+                return fail(2, format!("{bb}: {e}"));
+            }
+        }
         if let Err(e) = std::fs::rename(&beside, &out) {
             let _ = std::fs::remove_file(&beside);
+            if let Some(bb) = bbeside.as_deref() {
+                let _ = std::fs::remove_file(bb);
+            }
             return fail(2, format!("{out}: {e}"));
+        }
+        if let (Some(bpath), Some(bb)) = (binding.as_deref(), bbeside.as_deref())
+            && let Err(e) = std::fs::rename(bb, bpath)
+        {
+            let _ = std::fs::remove_file(bb);
+            return fail(2, format!("{bpath}: {e}"));
         }
         println!(
             "antt-export: {out}: {} items, {} bytes; the kernel's trust report is {}",

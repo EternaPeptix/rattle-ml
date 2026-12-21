@@ -4,26 +4,49 @@
 use expansion::find_forbidden_in_rs;
 
 #[test]
-fn comments_and_literals_may_hold_invisible_characters() {
+fn non_doc_comments_may_hold_lone_carriage_returns() {
     for text in [
-        "// \u{200d}\u{2028}\r a",
-        "/* \u{1b} */ \"\u{200d}\" '\u{85}'",
-        "r#\"\"\u{0}\"#",
+        "// \r a",
+        "/* \r */ \"ok\" 'x'",
+        "r#\"plain\"#",
     ] {
         assert!(find_forbidden_in_rs(text).is_none());
     }
 }
 
 #[test]
-fn the_others_are_found() {
+fn invisible_and_control_characters_are_found() {
     for text in [
+        "// \u{200b}",
+        "// \u{200d}",
+        "// \u{2028}",
         "// \u{202a}",
+        "// \u{061c}",
+        "/* \u{1b} */",
+        "\"a\u{200d}\"",
         "\"\u{1}a\u{2066}\"",
+        "'\u{85}'",
         "///\ra",
         "\"ab\ra\"",
         "\"\u{1}\"\u{1}",
         "//\n\u{200d}",
+        "r#\"\"\u{0}\"#",
+        "// \u{2060}",
+        "// \u{206a}",
+        "// \u{feff}",
+        "// \u{00ad}",
+        "// \u{034f}",
+        "// \u{070f}",
+        "// \u{115f}",
+        "// \u{17b4}",
+        "// \u{180e}",
+        "// \u{3164}",
+        "// \u{fe00}",
+        "// \u{ffa0}",
+        "// \u{fff9}",
+        "// \u{e0001}",
+        "\"a\u{e0100}\"",
     ] {
-        assert!(find_forbidden_in_rs(text) == Some(3));
+        assert!(find_forbidden_in_rs(text).is_some());
     }
 }

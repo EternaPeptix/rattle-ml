@@ -45,7 +45,6 @@ pub alloc-padding : needs.alloc-padding-needs
 alloc-padding = record {
   overflow_sub-to_unit = λ it. omega;
   overflow_sub = λ it. omega;
-  overflow_sub-then-needed = λ it. omega;
   overflow_add-result = λ it. let space = space_at_least it.target in grind;
   returns = λ it. grind;
 }

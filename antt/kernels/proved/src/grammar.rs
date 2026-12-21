@@ -596,7 +596,7 @@ impl Walk<'_> {
         };
         let mut it = Taking(
             Info {
-                at: i as u32,
+                at: u32::try_from(i).unwrap_or_else(|_| stop(Stop::Limit(2))),
                 far: tag == 0 && n.a >= 64,
                 ..it
             },
@@ -737,7 +737,7 @@ impl Walk<'_> {
         };
         self.plan.push(usize::from(tag != 7 && it.places != 0));
         self.infos.push(Info {
-            steps: it.1.len() as u32,
+            steps: u32::try_from(it.1.len()).unwrap_or_else(|_| stop(Stop::Limit(2))),
             ..it.0
         });
         Ok(())

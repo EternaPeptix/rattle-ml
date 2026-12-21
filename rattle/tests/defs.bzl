@@ -156,7 +156,7 @@ def program_test(name, status = 0, input = None, output = None, interpret = True
 
 def joined_test(name, status = 0, **kwargs):
     """Joins a library to an image that has a foreign `main`. NAME_test runs that, as for a program."""
-    rattle_join(name = name, **kwargs)
+    rattle_join(name = name, proved = kwargs.pop("proved", False), **kwargs)
     _run_test(name = name + "_test", program = name, status = status, size = "small", tags = ["runs_program"])
 
 def _imports_test_impl(ctx):
