@@ -196,10 +196,24 @@ impl std::io::Read for Stretch<'_> {
 }
 
 /// The files `X.iantt` in and below `src`, the source root of `library`; each with the module that its place names.
-fn standing_in(src: &Path, library: &str) -> Vec<(String, PathBuf)> {
+fn standing_in(src: &Path, library: &str) -> Result<Vec<(String, PathBuf)>, String> {
+    let bad = |at: &Path, e: std::io::Error| format!("{}: {e}", at.display());
     let (mut folders, mut found) = (vec![(library.to_string(), src.to_path_buf())], Vec::new());
     while let Some((module, folder)) = folders.pop() {
-        for it in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let entries = match std::fs::read_dir(&folder) {
+            Ok(entries) => entries,
+            Err(e)
+                if e.kind() == std::io::ErrorKind::NotFound
+                    && folder == src
+                    && std::fs::symlink_metadata(src)
+                        .is_err_and(|m| m.kind() == std::io::ErrorKind::NotFound) =>
+            {
+                continue;
+            }
+            Err(e) => return Err(bad(&folder, e)),
+        };
+        for it in entries {
+            let it = it.map_err(|e| bad(&folder, e))?;
             let name = it.file_name();
             let Some(name) = name.to_str() else { continue };
             let child = name.strip_suffix(".iantt");
@@ -210,12 +224,17 @@ fn standing_in(src: &Path, library: &str) -> Vec<(String, PathBuf)> {
             let below = (format!("{module}.{plain}"), it.path());
             match child {
                 Some(_) => found.push(below),
-                None if it.file_type().is_ok_and(|it| it.is_dir()) => folders.push(below),
-                None => {}
+                None => match it.file_type() {
+                    Ok(kind) if kind.is_dir() => folders.push(below),
+                    Ok(_) => {}
+                    // (it has gone since the folder was listed)
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(bad(&below.1, e)),
+                },
             }
         }
     }
-    found
+    Ok(found)
 }
 
 /// The interfaces that `project` mounts, and those that stand in its libraries' trees if `how` looks for them, with the modules that are then not at hand. `None`: it has none.
@@ -235,7 +254,11 @@ pub(crate) fn of(
         let src = library
             .src()
             .filter(|_| !matches!(how, Taken::No | Taken::Mounted));
-        for (module, file) in src.map_or(Vec::new(), |src| standing_in(src, &library.name)) {
+        let found = match src {
+            Some(src) => standing_in(src, &library.name)?,
+            None => Vec::new(),
+        };
+        for (module, file) in found {
             // (Once a folder's interface replaces its texts, the checks above read this file. The file of another module may be mounted.)
             let below =
                 |root: &&String| root.contains('.') && module.starts_with(&format!("{root}."));
@@ -449,6 +472,54 @@ fn sums_rejects_non_32_byte_host_sums() {
     let short_rec: serde_json::Value =
         serde_json::from_slice(&record("A", &[0xab; 31], &met)).expect("json");
     assert!(short_rec["wrote"].is_null(), "31-byte sum must not serialize wrote: {short_rec}");
+}
+
+#[cfg(test)]
+#[test]
+fn standing_in_reports_unreadable_directory() {
+    let base = std::env::temp_dir().join(format!(
+        "antt-standing-in-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("time")
+            .as_nanos()
+    ));
+    let missing = base.join("missing");
+    assert!(standing_in(&missing, "lib").expect("missing root").is_empty());
+
+    let src = base.join("src");
+    let sub = src.join("Sub");
+    std::fs::create_dir_all(&sub).expect("mkdir");
+    std::fs::write(src.join("Alpha.iantt"), b"").expect("write");
+    std::fs::write(sub.join("Beta.iantt"), b"").expect("write");
+    std::fs::write(sub.join("Ignored.txt"), b"").expect("write");
+    let mut found = standing_in(&src, "lib").expect("readable tree");
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    let names: Vec<&str> = found.iter().map(|(m, _)| m.as_str()).collect();
+    assert_eq!(names, vec!["lib.Alpha", "lib.Sub.Beta"]);
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        // Skip permission check when running as root (uid 0 bypasses mode 000).
+        let is_root = std::process::Command::new("id")
+            .arg("-u")
+            .output()
+            .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "0");
+        if !is_root {
+            std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(0o000)).expect("chmod");
+            let err = standing_in(&src, "lib").expect_err("unreadable subfolder must fail");
+            assert!(err.contains("Sub"), "{err}");
+            std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(0o755)).expect("restore");
+        }
+        // Broken symlink as source root must fail rather than masquerading as missing.
+        let broken = base.join("broken");
+        std::os::unix::fs::symlink(base.join("nowhere"), &broken).expect("symlink");
+        let err = standing_in(&broken, "lib").expect_err("broken symlink root must fail");
+        assert!(err.contains("broken"), "{err}");
+    }
+    let _ = std::fs::remove_dir_all(&base);
 }
 
 /// Whether the file `at` ends in that sum.

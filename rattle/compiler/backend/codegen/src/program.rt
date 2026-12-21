@@ -115,6 +115,48 @@ pub(crate) fn link_calling(
     linked.map_err(|error| BuildError::Link(error))
 }
 
+/// Like [`link_program`], omitting symbol entries and names from the executable.
+#[never_panics]
+pub fn link_program_stripped(
+    objects: Vec<Object>,
+    main_crate: &str,
+    limits: CompilationConfig,
+    config: RuntimeConfig,
+    pool: &Pool,
+) -> Result<Rope, BuildError> {
+    link_calling_stripped(objects, declare_main(main_crate), limits, config, pool)
+}
+
+#[never_panics]
+pub(crate) fn link_calling_stripped(
+    mut objects: Vec<Object>,
+    main: Declaration,
+    limits: CompilationConfig,
+    config: RuntimeConfig,
+    pool: &Pool,
+) -> Result<Rope, BuildError> {
+    let fills = fills::unproved(&[fills::holders(&objects, pool)])?;
+    let reserve = tables::stack_reserve();
+    let calls = system_calls::in_objects(&objects, pool);
+    objects.append(&mut unproved_runtime(
+        main,
+        Starter::Linux,
+        &calls,
+        &fills,
+        limits,
+        config,
+        reserve,
+    ));
+
+    let linked = link::link_stripped(&objects, pool);
+    let mut batches = Vec::new();
+    for object in objects {
+        batches.append(&mut object.into_batches());
+    }
+    parallel::leave(pool, batches);
+    linked.map_err(|error| BuildError::Link(error))
+}
+
 /// Like [`link_program`], for a program that libc starts. `objects` has its image's stubs too. A
 /// library has no `main_crate`.
 #[never_panics]

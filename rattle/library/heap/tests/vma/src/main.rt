@@ -1,0 +1,56 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+
+//! Regression test verifying mixed zeroed (>= 1.5 MiB) and uninitialized (~2 MiB) large heap
+//! allocations keep uniform default THP flags (`hg == 0`, only the fixed slab/runtime `nh`
+//! mappings) and coalesce into a handful of VMAs instead of shattering Linux's ~65,530 VMA limit.
+
+use std::fs;
+
+fn main() -> u8 {
+    let mut keep_z: Vec<Vec<u8>> = Vec::new();
+    let mut keep_u: Vec<Vec<u8>> = Vec::new();
+    let mut i: usize = 0;
+    while i < 64 {
+        let z: Vec<u8> = vec![0u8; 1600 * 1024];
+        keep_z.push(z);
+        let mut u: Vec<u8> = Vec::with_capacity(2 * 1024 * 1024);
+        u.push(1u8);
+        keep_u.push(u);
+        i += 1;
+    }
+
+    let smaps = fs::read_to_string("/proc/self/smaps").expect("read /proc/self/smaps");
+    let mut nh: usize = 0;
+    let mut hg: usize = 0;
+    let mut large_vmas: usize = 0;
+    for line in smaps.lines() {
+        if let Some(rest) = line.strip_prefix("Size:") {
+            let trimmed = rest.trim();
+            if let Some(kb_str) = trimmed.strip_suffix(" kB") {
+                if let Ok(kb) = kb_str.parse::<usize>() {
+                    if kb >= 1024 {
+                        large_vmas += 1;
+                    }
+                }
+            }
+        }
+        if line.starts_with("VmFlags:") {
+            if line.contains(" nh ") || line.ends_with(" nh") {
+                nh += 1;
+            }
+            if line.contains(" hg ") || line.ends_with(" hg") {
+                hg += 1;
+            }
+        }
+    }
+
+    // Touch lengths so allocations remain live through the /proc/self/smaps scan.
+    if keep_z.len() != 64 || keep_u.len() != 64 {
+        return 1;
+    }
+    if hg > 0 || nh > 4 || large_vmas > 10 {
+        return 2;
+    }
+    0
+}

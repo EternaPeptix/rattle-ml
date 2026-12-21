@@ -31,6 +31,7 @@ allowances = [
   ("layout::table::Entry::impl-Clone::clone", no_more),
   ("layout::table::impl-Table-a::new", unrestricted),
   ("link", unrestricted),
+  ("link_stripped", unrestricted),
   ("parts::Parts::impl-Drop::drop", fallible_allocations),
   ("parts::impl-Parts::new", unrestricted),
   ("parts::impl-Parts::of_object", unrestricted),
@@ -58,4 +59,5 @@ allowances = [
   ("stubs::added", unrestricted),
   ("stubs::in_object", unrestricted),
   ("write", unrestricted),
+  ("write_stripped", unrestricted),
 ]

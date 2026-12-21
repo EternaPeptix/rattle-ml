@@ -1,0 +1,150 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+
+//! Runtime regression tests for `library/ml` compiled under Rattle itself.
+
+fn approx(a: f32, b: f32, tol: f32) -> bool {
+    (a - b).abs() <= tol
+}
+
+fn main() -> u8 {
+    // Low-precision formats.
+    if ml::F16::from_f32(1.5).to_f32() != 1.5 {
+        return 1;
+    }
+    if ml::Bf16::from_f32(-2.25).to_f32() != -2.25 {
+        return 2;
+    }
+    // OCP E4M3FN SATFINITE saturation on overflow and infinities.
+    if ml::Fp8E4M3Fn::from_f32(500.0).to_f32() != 448.0 {
+        return 3;
+    }
+    if ml::Fp8E4M3Fn::from_f32(f32::INFINITY).to_f32() != 448.0 {
+        return 4;
+    }
+    if ml::Fp8E4M3Fn::from_f32(f32::NEG_INFINITY).to_f32() != -448.0 {
+        return 5;
+    }
+    if ml::Fp8E5M2::from_f32(4.0).to_f32() != 4.0 {
+        return 6;
+    }
+    // Software FTZ flushes subnormals preserving sign.
+    let sub = f32::from_bits(0x8000_0001);
+    if ml::ftz_f32(sub).to_bits() != 0x8000_0000 {
+        return 7;
+    }
+
+    // Elementary & activation functions.
+    if !approx(ml::sqrt_f32(9.0), 3.0, 1e-6) {
+        return 8;
+    }
+    if ml::exp_f32(0.0) != 1.0 || ml::exp_f32(-104.0) != 0.0 || ml::exp_f32(90.0) != f32::INFINITY {
+        return 9;
+    }
+    // tanh_f32 preserves signed zero (-0.0 -> -0.0, +0.0 -> +0.0).
+    if ml::tanh_f32(-0.0).to_bits() != (-0.0f32).to_bits() {
+        return 10;
+    }
+    if ml::tanh_f32(0.0).to_bits() != (0.0f32).to_bits() {
+        return 11;
+    }
+    if !approx(ml::tanh_f32(0.001), 0.000_999_999_67, 1e-9) {
+        return 12;
+    }
+    if ml::sigmoid_f32(0.0) != 0.5 || ml::silu_f32(f32::NEG_INFINITY) != 0.0 {
+        return 13;
+    }
+    if ml::erf_f32(0.0) != 0.0 || ml::erfc_f32(0.0) != 1.0 {
+        return 14;
+    }
+    if ml::gelu_exact_f32(0.0) != 0.0 || ml::gelu_tanh_f32(0.0) != 0.0 {
+        return 15;
+    }
+    if !approx(ml::gelu_exact_f32(1.0), 0.841_344_7, 1e-6) {
+        return 16;
+    }
+    if !approx(ml::gelu_tanh_f32(-5.0), -2.291_796e-7, 1e-9) {
+        return 17;
+    }
+
+    // Softmax: normal values, all -inf, and +inf.
+    let mut xs = [1.0f32, 2.0, 3.0];
+    ml::softmax_inplace(&mut xs);
+    if !approx(xs[0] + xs[1] + xs[2], 1.0, 1e-6) {
+        return 18;
+    }
+    let mut all_neg_inf = [f32::NEG_INFINITY, f32::NEG_INFINITY];
+    ml::softmax_inplace(&mut all_neg_inf);
+    if all_neg_inf[0] != 0.0 || all_neg_inf[1] != 0.0 {
+        return 19;
+    }
+    let mut with_pos_inf = [1.0f32, f32::INFINITY, f32::INFINITY];
+    ml::softmax_inplace(&mut with_pos_inf);
+    if with_pos_inf[0] != 0.0 || with_pos_inf[1] != 0.5 || with_pos_inf[2] != 0.5 {
+        return 20;
+    }
+
+    // RMSNorm handles extreme finite magnitudes without f32 overflow/underflow.
+    let mut out = [0.0f32; 2];
+    if !ml::rmsnorm(&[3.0f32, 4.0], &[1.0f32, 1.0], 0.0, &mut out) {
+        return 21;
+    }
+    if !approx(out[0], 0.848_528_15, 1e-5) {
+        return 22;
+    }
+    if !ml::rmsnorm(&[1.0e25f32, 1.0e25], &[1.0f32, 1.0], 0.0, &mut out) {
+        return 23;
+    }
+    if !approx(out[0], 1.0, 1e-5) {
+        return 24;
+    }
+    if !ml::rmsnorm(&[1.0e-25f32, 1.0e-25], &[1.0f32, 1.0], 0.0, &mut out) {
+        return 25;
+    }
+    if !approx(out[0], 1.0, 1e-5) {
+        return 26;
+    }
+
+    // Q8_0 rejects NaN/Inf and saturates extreme finite scale at 65504.0.
+    let mut bad_src = [0.0f32; 32];
+    bad_src[5] = f32::NAN;
+    let mut qa = [0u8; 34];
+    let mut qb = [0u8; 34];
+    if ml::quantize_q8_0(&bad_src, &mut qa) {
+        return 27;
+    }
+    bad_src[5] = f32::INFINITY;
+    if ml::quantize_q8_0(&bad_src, &mut qa) {
+        return 28;
+    }
+    let big_src = [1.0e9f32; 32];
+    if !ml::quantize_q8_0(&big_src, &mut qa) {
+        return 29;
+    }
+    let q_scale = ml::F16::from_bits((qa[0] as u16) | ((qa[1] as u16) << 8)).to_f32();
+    if q_scale != 65504.0 {
+        return 30;
+    }
+    let src_a = [2.0f32; 32];
+    let src_b = [3.0f32; 32];
+    if !ml::quantize_q8_0(&src_a, &mut qa) || !ml::quantize_q8_0(&src_b, &mut qb) {
+        return 31;
+    }
+    let Some(dot) = ml::dot_q8_0_q8_0(&qa, &qb) else {
+        return 32;
+    };
+    if !approx(dot, 192.0, 2.0) {
+        return 33;
+    }
+
+    // Q4_0 dequantization check (scale = 1.0, nibble 0 -> -8.0).
+    let mut q4 = [0u8; 18];
+    q4[0] = 0x00;
+    q4[1] = 0x3c;
+    let mut q4_out = [0.0f32; 32];
+    if !ml::dequantize_q4_0(&q4, &mut q4_out) || q4_out[0] != -8.0 {
+        return 34;
+    }
+
+    0
+}

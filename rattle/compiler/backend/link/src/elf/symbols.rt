@@ -38,6 +38,15 @@ pub struct SymbolTable {
 }
 
 impl SymbolTable {
+    /// An empty symbol table containing only the ELF null entry and leading NUL byte.
+    pub fn empty() -> Self {
+        let mut entries = Rope::new();
+        entries.push(vec![0; SYMBOL_BYTES as usize]);
+        let mut names = Rope::new();
+        names.push(vec![0]);
+        SymbolTable { entries, names }
+    }
+
     #[partial]
     pub fn new(layout: &Layout<'_>, pool: &Pool) -> Result<Self, Error>
         requires { IsLayoutOf layout.now (definitions_in layout.now.items) }

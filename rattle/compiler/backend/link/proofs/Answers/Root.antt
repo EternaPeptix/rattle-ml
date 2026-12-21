@@ -163,3 +163,100 @@ write-returns-clause-loads known = λ boot launch process valid well_formed.
           known.joined.ensures.value, known.joined-2.ensures.value, known.joined-3.ensures.value,
           known.joined-4.ensures.value)
         at (known.write.ensures.loads boot launch process valid well_formed))
+
+pub link_stripped-returns-then-is_small-clause-size :
+    goal.link_stripped-returns-then-is_small-clause-size-goal
+link_stripped-returns-then-is_small-clause-size known =
+    let laid_out = rw known.in_ok-layout.is at known.new_in-layout.ensures in
+    rw
+      (stays_small known.args.objects.now (
+        omega only
+          (known.is_small.ensures.value.0 known.if-is_small.is, laid_out.ok.sizes_of.in_total)))
+      known.write_stripped.ensures.size
+
+pub link_stripped-returns-then-is_small-clause-loads :
+    goal.link_stripped-returns-then-is_small-clause-loads-goal
+link_stripped-returns-then-is_small-clause-loads known =
+    let laid_out = rw known.in_ok-layout.is at known.new_in-layout.ensures in
+    rw
+      (stays_small known.args.objects.now (
+        omega only
+          (known.is_small.ensures.value.0 known.if-is_small.is, laid_out.ok.sizes_of.in_total)))
+      known.write_stripped.ensures.loads
+
+pub link_stripped-returns-clause-size : goal.link_stripped-returns-clause-size-goal
+link_stripped-returns-clause-size known =
+    let laid_out = rw known.in_ok-layout.is at known.new_in-layout.ensures in
+    rw
+      (gets_stubs known.args.objects.now (
+          grind_qf only
+            (known.is_small.ensures.value.1, known.if-is_small.is, laid_out.ok.sizes_of.in_total)),
+        ← known.added-larger.ensures.value, ← known.deref.ensures.value)
+      known.write_stripped-2.ensures.size
+
+pub link_stripped-returns-clause-loads : goal.link_stripped-returns-clause-loads-goal
+link_stripped-returns-clause-loads known =
+    let laid_out = rw known.in_ok-layout.is at known.new_in-layout.ensures in
+    rw
+      (gets_stubs known.args.objects.now (
+          grind_qf only
+            (known.is_small.ensures.value.1, known.if-is_small.is, laid_out.ok.sizes_of.in_total)),
+        ← known.added-larger.ensures.value, ← known.deref.ensures.value)
+      known.write_stripped-2.ensures.loads
+
+pub write_stripped-joined-requires : goal.write_stripped-joined-requires-goal
+write_stripped-joined-requires known =
+    omega only
+      (contents_size known.requires
+          (rw known.in_ok-pointers.is at known.new-pointers.ensures).parts.pointers,
+        size_is_small known.args.layout.now.sizes Pointers)
+
+pub write_stripped-joined-2-requires : goal.write_stripped-joined-2-requires-goal
+write_stripped-joined-2-requires known =
+    omega only
+      (contents_size known.requires
+          (rw known.in_ok-pointers.is at known.new-pointers.ensures).parts.rodata,
+        size_is_small known.args.layout.now.sizes Rodata)
+
+pub write_stripped-joined-3-requires : goal.write_stripped-joined-3-requires-goal
+write_stripped-joined-3-requires known =
+    omega only
+      (contents_size known.requires
+          (rw known.in_ok-pointers.is at known.new-pointers.ensures).parts.text,
+        size_is_small known.args.layout.now.sizes Text)
+
+pub write_stripped-joined-4-requires : goal.write_stripped-joined-4-requires-goal
+write_stripped-joined-4-requires known =
+    omega only
+      (contents_size known.requires
+          (rw known.in_ok-pointers.is at known.new-pointers.ensures).parts.variables,
+        size_is_small known.args.layout.now.sizes Data)
+
+pub write_stripped-join_sections-body-requires :
+    goal.write_stripped-join_sections-body-requires-goal
+write_stripped-join_sections-body-requires known =
+    let parts = (rw known.in_ok-pointers.is at known.new-pointers.ensures).parts in
+    rw (known.sizes.ensures.value, known.joined.ensures.value, known.joined-2.ensures.value,
+        known.joined-3.ensures.value, known.joined-4.ensures.value)
+      (contents_size known.requires parts.pointers, contents_size known.requires parts.rodata,
+        contents_size known.requires parts.text, contents_size known.requires parts.variables)
+
+pub write_stripped-write-requires : goal.write_stripped-write-requires-goal
+write_stripped-write-requires known =
+    let parts = (rw known.in_ok-pointers.is at known.new-pointers.ensures).parts in
+    rw (known.join_sections-body.ensures.value, known.sizes.ensures.value,
+        known.sizes-2.ensures.value, known.address-entry.ensures.value, known.joined.ensures.value,
+        known.joined-2.ensures.value, known.joined-3.ensures.value, known.joined-4.ensures.value)
+      (can_write known.args.objects.now known.requires parts.pointers parts.rodata parts.text
+        parts.variables)
+
+pub write_stripped-returns-clause-loads : goal.write_stripped-returns-clause-loads-goal
+write_stripped-returns-clause-loads known = λ boot launch process valid well_formed.
+    let parts = (rw known.in_ok-pointers.is at known.new-pointers.ensures).parts in
+    has_program known.args.objects.now known.requires parts.pointers parts.rodata parts.text
+      parts.variables ((rw known.in_ok-check.is at known.check.ensures.value).0 refl)
+      (rw (known.join_sections-body.ensures.value, known.sizes.ensures.value,
+          known.sizes-2.ensures.value, known.address-entry.ensures.value,
+          known.joined.ensures.value, known.joined-2.ensures.value, known.joined-3.ensures.value,
+          known.joined-4.ensures.value)
+        at (known.write.ensures.loads boot launch process valid well_formed))

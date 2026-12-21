@@ -82,6 +82,9 @@ pub fn tanh_f32(x: f32) -> f32 {
     if x.is_nan() {
         return f32::NAN;
     }
+    if x == 0.0 {
+        return x;
+    }
     if x >= 10.0 {
         return 1.0;
     }

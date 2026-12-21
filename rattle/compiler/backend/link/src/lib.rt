@@ -114,3 +114,50 @@ fn write(objects: &[Object], layout: &Layout<'_>, pool: &Pool) -> Result<Rope, E
     let entry = layout.address(Symbol::Runtime(Runtime::Start));
     Ok(elf::write(layout.sizes(), entry, body, symbols, pool))
 }
+
+/// Makes an executable that starts at `Runtime::Start`, omitting symbol entries and names.
+/// Unlike [`link`], this does not fail when item names would exceed `MAX_NAME_BYTES`.
+#[partial]
+pub fn link_stripped(objects: &[Object], pool: &Pool) -> Result<Rope, Error>
+    ensures format { IfOk result IsStaticPie }
+    ensures size { IfOk result (FitsIn (image_size (as_linked objects.now))) }
+    ensures loads { IfOk result (λ file. WhenLoaded file (HasProgram (as_linked objects.now))) }
+{
+    let layout = Layout::new_in(objects, pool)?;
+    if reach::is_small(&layout) {
+        return write_stripped(objects, &layout, pool);
+    }
+
+    let larger = stubs::added(objects, pool);
+    write_stripped(&larger, &Layout::new_in(&larger, pool)?, pool)
+}
+
+#[partial]
+fn write_stripped(objects: &[Object], layout: &Layout<'_>, pool: &Pool) -> Result<Rope, Error>
+    requires { IsLayoutOf layout.now (definitions_of objects.now) }
+    ensures format { IfOk result IsStaticPie }
+    ensures size { IfOk result (FitsIn (image_size objects.now)) }
+    ensures loads { IfOk result (λ file. WhenLoaded file (HasProgram objects.now)) }
+{
+    if !layout.defines(Symbol::Runtime(Runtime::Start)) {
+        return Err(Error::NoStart);
+    }
+    let Parts {
+        pointers,
+        rodata,
+        text,
+        variables,
+    } = Parts::new(objects, layout, pool)?;
+    reach::check(objects, layout)?;
+
+    let body = elf::join_sections(
+        layout.sizes(),
+        contents::joined(pointers),
+        contents::joined(rodata),
+        contents::joined(text),
+        contents::joined(variables),
+    );
+    let symbols = elf::SymbolTable::empty();
+    let entry = layout.address(Symbol::Runtime(Runtime::Start));
+    Ok(elf::write(layout.sizes(), entry, body, symbols, pool))
+}

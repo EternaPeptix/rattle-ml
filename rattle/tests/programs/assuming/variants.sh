@@ -154,13 +154,13 @@ check_assuming() {
     verdict_options=("${image[@]}" --axiom assuming --axiom numbers::exchange --axiom numbers::quotient)
     fails assuming "a dependency's private import" '`numbers::last`' 'no `--axiom`'
 
-    # A terminal would erase the lines above it.
+    # Invisible and control characters (including ESC) are rejected in `.rs` files at lex time.
     printf 'unsafe extern "C" { pub safe fn htons(x: u16 /* \e[1A\e[2K */) -> u16; }\n' > "$here/assuming/src/erasing.rs"
     edited+=($source)
     echo 'mod erasing; fn main() -> u8 { erasing::htons(1); 0 }' > "$here/$source"
     verdict_options=("${image[@]}" --axiom assuming::erasing::htons --axiom numbers::exchange --axiom numbers::quotient --axiom numbers::last)
-    proves assuming 'control characters in a declaration'
-    grep -qF '/*  [1A [2K */' "$out/assuming.verdict.axioms"
+    fails assuming 'control characters in a declaration' "can't hold this character"
+    rm -f "$here/assuming/src/erasing.rs"
 
     verdict_options=()
     fails assuming 'an ordinary verdict' foreign
