@@ -736,8 +736,22 @@ fn beside_the_parts(dir: &std::path::Path, which: &str) -> std::path::PathBuf {
 
 /// Takes the folder of parts out of `dir` by one rename, so that its sum never lies over only some of its files.
 pub(crate) fn remove_the_parts(dir: &std::path::Path) -> std::io::Result<()> {
+    let carried = dir.join(CARRIED);
+    // Avoid failing with ENOTDIR or EROFS when `dir` is a file or read-only mount with no `carried/` directory.
+    match std::fs::symlink_metadata(&carried) {
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Ok(());
+        }
+        Err(e) => return Err(e),
+        Ok(_) => {}
+    }
     let old = beside_the_parts(dir, "old");
-    match std::fs::rename(dir.join(CARRIED), &old) {
+    match std::fs::rename(&carried, &old) {
         Ok(()) => std::fs::remove_dir_all(old),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(e),

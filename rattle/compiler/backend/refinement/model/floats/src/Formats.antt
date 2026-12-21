@@ -60,14 +60,38 @@ default_controls mxcsr = record mxcsr {
   masked = Table.const true;
 }
 
+-- Parameterized MXCSR controls (explicit DAZ/FTZ and rounding mode) for ML and FFI semantics.
+abbrev pub controls_with : (daz ftz : Bool) → RoundMode → Mxcsr → Mxcsr
+controls_with daz ftz mode mxcsr = record mxcsr {
+  mode = mode;
+  denormalsAreZero = daz;
+  flushToZero = ftz;
+  masked = Table.const true;
+}
+
+-- Flush-to-Zero / Denormals-Are-Zero controls (IEEE round-to-nearest, exceptions masked).
+-- Note: `default_controls` remains false/false until User.antt and all instruction proofs are
+-- parameterized over the thread's active floating-point mode.
+abbrev pub ftz_daz_controls : Mxcsr → Mxcsr
+ftz_daz_controls = controls_with true true RoundMode.nearest
+
 -- The controls for an instruction that names a rounding mode of its own.
 abbrev pub controls_for : RoundMode → Mxcsr → Mxcsr
 controls_for mode mxcsr = record (default_controls mxcsr) { mode = mode }
+
+abbrev pub compared_with : (daz ftz : Bool) → (format : Format) → Mxcsr → (a b : Pattern format) → FloatOrder
+compared_with daz ftz format mxcsr a b =
+    let operand = unpack (layout_of format) (controls_with daz ftz RoundMode.nearest mxcsr) in
+    compare (operand a) (operand b)
 
 abbrev pub compared : (format : Format) → Mxcsr → (a b : Pattern format) → FloatOrder
 compared format mxcsr a b =
     let operand = unpack (layout_of format) (default_controls mxcsr) in
     compare (operand a) (operand b)
+
+abbrev pub converted_with : {n : ℕ} → (daz ftz : Bool) → Mxcsr → (width : Width) → Bits n → Conversion → Bits (bits width)
+converted_with daz ftz mxcsr width a conversion =
+    (Conversion-apply (controls_with daz ftz RoundMode.nearest mxcsr) (bits width) a conversion).value
 
 abbrev pub converted : {n : ℕ} → Mxcsr → (width : Width) → Bits n → Conversion → Bits (bits width)
 converted mxcsr width a conversion =

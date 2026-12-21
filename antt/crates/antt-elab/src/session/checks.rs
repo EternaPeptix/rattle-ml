@@ -1955,9 +1955,18 @@ fn check_modules_once(
             _ = met.texts.set(graph.texts_read(&idle, resolve));
         }
     }
-    have_stayed(&table, &graph.below).inspect_err(|_| {
-        (opts.cache.iter()).for_each(|cache| _ = below::remove_the_parts(&cache.dir));
-    })?;
+    if let Err(why) = have_stayed(&table, &graph.below) {
+        if let Some(cache) = &opts.cache
+            && let Err(e) = below::remove_the_parts(&cache.dir)
+            && let SessionRefused::NotApart(msg) = why
+        {
+            return Err(SessionRefused::NotApart(format!(
+                "{msg}; also failed to remove stale carried parts at {}: {e}",
+                cache.dir.join(below::CARRIED).display()
+            )));
+        }
+        return Err(why);
+    }
     // (Nothing reads these now, and the `imports` below need the room. Threads are worth starting only for a large graph.)
     let done = std::mem::take(&mut graph.done);
     side_by_side(if done.len() < 4096 { 0 } else { helpers() }, done, drop);

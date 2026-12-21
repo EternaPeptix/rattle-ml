@@ -11,7 +11,7 @@ const HEADING: &str =
     "this verdict is conditional: the program's MIR keeps `main`'s contract if these axioms hold";
 
 const TRUSTED: &str =
-    "Each also says that what it gives is valid at its type, and that it doesn't exit unless it is unconfined.\nNo theorem covers the executable. It also trusts the backend, the link, libc and all other code in the image.\n";
+    "Each also says that what it gives is valid at its type, and that it doesn't exit unless it is unconfined.\nForeign clauses are printed as raw source text: review resolved type aliases, renamed constants in patterns (which bind variables instead of matching), and raw-pointer parameters without requires*.\nForeign code is also assumed to preserve default MXCSR controls (round-to-nearest, subnormals enabled, exceptions masked).\nNo theorem covers the executable. It also trusts the backend, the link, libc and all other code in the image.\n";
 
 const LOGIC_HEADING: &str = "this verdict is conditional: its proofs may use these axioms";
 

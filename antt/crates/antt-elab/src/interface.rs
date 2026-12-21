@@ -362,7 +362,13 @@ fn last_of(sum: &[u8]) -> String {
 /// no such file. `root` must be unique. The record of a step that refused something links with nothing.
 pub fn record(root: &str, file: &[u8], met: &Met) -> Vec<u8> {
     let read = BTreeSet::from_iter(met.files.iter().map(|it| &it.1));
-    let (wrote, checked, lines) = (last_of(file), met.checked.get(), met.lines.get());
+    // Only record a digest for an exact 32-byte host sum or a verified `.iantt` archive ending in its 32-byte trailer.
+    let valid_wrote = file.len() == 32 || summed(file).is_ok();
+    let (wrote, checked, lines) = (
+        valid_wrote.then(|| last_of(file)),
+        met.checked.get(),
+        met.lines.get(),
+    );
     let mut it = serde_json::json!({"root": root, "wrote": wrote, "read": read, "checked": checked, "lines": lines});
     if let Some(texts) = met.texts.get() {
         it["texts"] = serde_json::json!(texts);
@@ -374,13 +380,75 @@ pub(crate) fn sums<'b>(
     below: impl Iterator<Item = &'b Below>,
 ) -> Result<Vec<(PathBuf, String)>, String> {
     let sum = |it: &Below| match it.bytes(FileBelow::Sum) {
-        Ok(sum) if sum.len() >= 32 => Ok((it.dir.clone(), last_of(&sum))),
+        Ok(sum) if sum.len() == 32 => Ok((it.dir.clone(), last_of(&sum))),
+        Ok(sum) if sum.len() > 32 => Err(format!(
+            "{} states a sum of {} bytes; expected exactly 32 bytes (longer sums cannot be safely truncated to their last 32 bytes)",
+            it.dir.display(),
+            sum.len()
+        )),
         _ => Err(format!(
-            "{} states no sum of 32 bytes or more, by which a step's record could name it: run that step again, or have its archive give one",
+            "{} states no 32-byte sum, by which a step's record could name it: run that step again, or have its archive give one",
             it.dir.display()
         )),
     };
     below.map(sum).collect()
+}
+
+#[cfg(test)]
+#[test]
+fn sums_rejects_non_32_byte_host_sums() {
+    #[derive(Debug)]
+    struct RawSum(Vec<u8>);
+    impl Archive for RawSum {
+        fn open(
+            &self,
+            file: FileBelow<'_>,
+        ) -> std::io::Result<(u64, Box<dyn std::io::Read + '_>)> {
+            match file {
+                FileBelow::Sum => Ok((self.0.len() as u64, Box::new(&self.0[..]))),
+                _ => Err(std::io::ErrorKind::NotFound.into()),
+            }
+        }
+        fn parts(&self) -> Vec<String> {
+            Vec::new()
+        }
+        fn has_rests(&self) -> bool {
+            false
+        }
+    }
+    let make = |bytes: Vec<u8>| Below {
+        dir: PathBuf::from("step"),
+        modules: Default::default(),
+        under: Vec::new(),
+        archive: Some(Arc::new(RawSum(bytes))),
+    };
+    let ok = make(vec![0xab; 32]);
+    let got = sums(std::iter::once(&ok)).expect("32-byte sum accepted");
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].1, "ab".repeat(32));
+
+    let mut longer = vec![0x01; 32];
+    longer.extend(vec![0xab; 32]);
+    let too_long = make(longer);
+    let err = sums(std::iter::once(&too_long)).expect_err("64-byte sum must be rejected");
+    assert!(err.contains("64 bytes") && err.contains("32 bytes"), "{err}");
+
+    let too_short = make(vec![0xab; 31]);
+    let err = sums(std::iter::once(&too_short)).expect_err("31-byte sum must be rejected");
+    assert!(err.contains("32-byte sum"), "{err}");
+
+    let met = Met::default();
+    let ok_rec: serde_json::Value =
+        serde_json::from_slice(&record("A", &[0xab; 32], &met)).expect("json");
+    assert_eq!(ok_rec["wrote"], "ab".repeat(32));
+    let mut bad_64 = vec![0x01; 32];
+    bad_64.extend(vec![0xab; 32]);
+    let bad_rec: serde_json::Value =
+        serde_json::from_slice(&record("A", &bad_64, &met)).expect("json");
+    assert!(bad_rec["wrote"].is_null(), "64-byte non-archive sum must not serialize wrote: {bad_rec}");
+    let short_rec: serde_json::Value =
+        serde_json::from_slice(&record("A", &[0xab; 31], &met)).expect("json");
+    assert!(short_rec["wrote"].is_null(), "31-byte sum must not serialize wrote: {short_rec}");
 }
 
 /// Whether the file `at` ends in that sum.

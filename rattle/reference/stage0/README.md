@@ -30,7 +30,7 @@ Each line of `crates` has a crate's name, its root file relative to that list, a
 
 A function, constant or static that the reference refuses is skipped with a note, and is an error only if the program needs it. The program has every static that isn't skipped, so it needs all that those name. So is a function, or any item outside the dialect, whose header is refused. So is an impl, but a function that calls through that overflows as it starts. A look-up passes over a refused header, which can be wrong code with only that note, so give `SKIPPED` where it matters.
 
-A function with over 500 variables isn't checked after elaboration, so a bug of the reference that is an error in a short function can be wrong code in a long one.
+Stage 0 always runs `is_well_formed` after elaboration (the previous 500-variable bypass has been removed in `reference/src/Program/Definitions.antt`), which can be quadratic in a function's variable count.
 
 Lowering's time and memory grow with the square of a function's length, and elaboration's with the product of a guarded pattern's alternatives. In a generic function, a constant array is built again each time that it is indexed.
 

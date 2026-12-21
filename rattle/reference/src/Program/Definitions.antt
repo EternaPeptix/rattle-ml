@@ -60,12 +60,9 @@ mod _ (env : ParamEnv) (owner : Item) where
   lowered true (some result) = pure result
   lowered _ _ = internal_error "elaboration wrote a body that isn't well formed"
 
-  -- This check of elaboration takes quadratic time, so stage 0 leaves it out for a long function.
+  -- Always validate elaboration output in stage 0 rather than skipping functions over 500 variables.
   abbrev passes : Code.Function → Bool
-  passes f = elim (env.is_known_valid && 500 < length f.variables) [
-    | true ↦ true
-    | false ↦ is_well_formed core f false
-  ]
+  passes f = is_well_formed core f false
 
   abbrev lower : Code.Function → Result Mir.Function
   lower f = lowered (passes f) (lower_function core f)

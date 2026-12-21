@@ -142,9 +142,15 @@ pub(super) fn prelude_over(
     let mut met = met.map_err(SessionRefused::NotApart)?;
     (met.by_texts, met.lists_texts) = (by_texts, lists_texts);
     // (Whatever this check writes into its cache directory, the parts that an earlier check left there were made from what lay there
-    // before. So they go first, and a check that carries writes them anew at its end: no new file ever lies beside an old part.)
+    // before. So they go first, and a check that carries writes them anew at its end: no new file ever lies beside an old part.
+    // Refuse the check if old parts cannot be moved away, so a stale `carried/` folder cannot mix with new outputs.)
     if let Some(cache) = &opts.cache {
-        let _ = below::remove_the_parts(&cache.dir);
+        below::remove_the_parts(&cache.dir).map_err(|e| {
+            SessionRefused::NotApart(format!(
+                "cannot remove stale carried parts at {}: {e}",
+                cache.dir.join(below::CARRIED).display()
+            ))
+        })?;
     }
     if let Some(why) = tree::Tree::new(opts.limits.stack).a_mount_is_refused(resolve) {
         let why = found::said_by_the_loader(&why);
